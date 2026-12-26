@@ -1,8 +1,9 @@
 [package]
 name = "difftop-rs"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
-license = "MIT OR Apache-2.0"
+license = "MIT"
+exclude = ["AGENT.md", "memory/", ".github/"]
 repository = "https://github.com/SuperInstance/difftop-rs"
 description = "Differential topology in Rust — smooth manifolds, tangent bundles, differential forms, Stokes' theorem, degree theory"
 

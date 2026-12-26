@@ -163,12 +163,14 @@ pub fn orientation_sign(combined_basis: &DMatrix<f64>, _ambient_orientation: &DM
         let det = combined_basis.determinant();
         if det > 0.0 {
             1
-        } else {
+        } else if det < 0.0 {
             -1
+        } else {
+            0
         }
     } else {
-        // Non-square: project and check
-        1
+        // Not a basis of the ambient space, so there is no sign.
+        0
     }
 }
 

@@ -38,6 +38,9 @@ pub fn winding_number(
     point: &DVector<f64>,
     n_samples: usize,
 ) -> f64 {
+    if n_samples == 0 {
+        return f64::NAN;
+    }
     let pi = std::f64::consts::PI;
     let dt = 2.0 * pi / n_samples as f64;
     let mut integral = 0.0;
@@ -50,8 +53,9 @@ pub fn winding_number(
         let dx = gamma[0] - point[0];
         let dy = gamma[1] - point[1];
         let r2 = dx * dx + dy * dy;
-        if r2 < 1e-12 {
-            continue;
+        // The winding number is not defined around a point on the curve.
+        if r2.is_nan() || r2 < 1e-12 {
+            return f64::NAN;
         }
 
         // Integrand: (x dy - y dx) / r² (where x,y are relative to the point)
@@ -83,19 +87,6 @@ pub fn reflection_degree() -> i32 {
     -1
 }
 
-/// Compute the Hopf invariant for a map S³ → S² (simplified).
-/// The Hopf invariant is a more sophisticated degree-type invariant.
-/// Returns the linking number of the preimages of two regular values.
-pub fn hopf_invariant(
-    _f: &dyn Fn(&DVector<f64>) -> DVector<f64>,
-    _preimage_1: &[DVector<f64>],
-    _preimage_2: &[DVector<f64>],
-) -> i32 {
-    // Simplified: the Hopf map S³→S² has invariant 1
-    // A full computation would involve computing linking numbers
-    1
-}
-
 /// Compute the local degree of a map at a point.
 pub fn local_degree(jacobian: &DMatrix<f64>) -> i32 {
     if jacobian.nrows() != jacobian.ncols() {
@@ -111,14 +102,15 @@ pub fn local_degree(jacobian: &DMatrix<f64>) -> i32 {
     }
 }
 
-/// Verify that degree is homotopy invariant.
+/// Compare two degrees you computed. It does not check any homotopy.
 /// Two maps homotopic through F(x,t) should have the same degree.
 pub fn verify_homotopy_invariance(degree_t0: i32, degree_t1: i32) -> bool {
     degree_t0 == degree_t1
 }
 
 /// Compute degree by counting preimages with sign (numerical approach).
-/// Samples the domain and counts points mapping near the regular value.
+/// Counts the sample points mapping near the regular value, so the samples must
+/// hold exactly one point near each preimage.
 pub fn degree_numerical(
     f: &dyn Fn(&DVector<f64>) -> DVector<f64>,
     df: &dyn Fn(&DVector<f64>) -> DMatrix<f64>,

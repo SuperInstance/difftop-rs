@@ -4,6 +4,11 @@
 //! differential forms, Stokes' theorem, transversality, degree theory,
 //! and Euler characteristic via Poincaré-Hopf.
 
+/// Compiles the README examples.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;
+
 pub mod agent_dynamics;
 pub mod degree;
 pub mod differential_form;
