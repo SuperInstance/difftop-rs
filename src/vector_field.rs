@@ -173,7 +173,13 @@ pub fn classify_equilibrium(jacobian: &nalgebra::DMatrix<f64>) -> EquilibriumTyp
     }
     // Scaling by a positive number keeps the signs of the real parts.
     let unit = jacobian / size;
-    if unit.determinant().abs() <= 1e-12 {
+    // Singular means a tiny smallest singular value. The determinant will not
+    // do: it shrinks with the dimension even for a well-conditioned matrix.
+    let singular = unit
+        .clone()
+        .try_svd(false, false, f64::EPSILON, 10_000)
+        .is_none_or(|s| s.singular_values.min() <= 1e-12);
+    if singular {
         return EquilibriumType::Degenerate;
     }
     let Some(schur) = nalgebra::linalg::Schur::try_new(unit, f64::EPSILON, 10_000) else {

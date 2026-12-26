@@ -133,3 +133,11 @@ fn exterior_derivative_of_one_forms() {
     }
     assert!(exterior_derivative(&w, &p, 0.0).components[0].is_nan());
 }
+
+#[test]
+fn a_well_conditioned_matrix_with_a_tiny_determinant_is_classified() {
+    let mut j = DMatrix::identity(10, 10) * -0.01;
+    j[(0, 0)] = -1.0;
+    assert_eq!(classify_equilibrium(&j), EquilibriumType::Stable);
+    assert_eq!(classify_equilibrium(&-j), EquilibriumType::Unstable);
+}
