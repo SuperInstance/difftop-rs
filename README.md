@@ -12,7 +12,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-difftop-rs = "0.1"
+difftop-rs = "0.3"
 ```
 
 Requires Rust 2021 edition.
@@ -32,7 +32,7 @@ assert_eq!(s2.atlas.charts.len(), 2);
 ### Define a vector field, find equilibria, classify them
 
 ```rust
-use difftop_rs::{VectorField, classify_equilibrium};
+use difftop_rs::{classify_equilibrium, numerical_jacobian, EquilibriumType, VectorField};
 use nalgebra::DVector;
 
 let vf = VectorField::new("saddle", 2, |p: &DVector<f64>| {
@@ -40,11 +40,12 @@ let vf = VectorField::new("saddle", 2, |p: &DVector<f64>| {
 });
 
 let eqs = vf.find_equilibria_grid(&[(-2.0, 2.0), (-2.0, 2.0)], 30);
-for eq in &eqs {
-    let jac = /* numerical jacobian */;
-    println!("{:?} at {:?}", classify_equilibrium(&jac), eq);
-}
+assert_eq!(eqs.len(), 1);
+let jac = numerical_jacobian(&vf, &eqs[0], 1e-5);
+assert_eq!(classify_equilibrium(&jac), EquilibriumType::Saddle);
 ```
+
+The search can miss zeros. `Center` is a statement about the linearization only.
 
 ### Compute winding number and Brouwer degree
 
@@ -83,12 +84,16 @@ assert_eq!(euler_characteristic_sphere(2), 2);
 | `tangent` | Tangent vectors, tangent/cotangent spaces, tangent bundles, pushforwards |
 | `vector_field` | Smooth vector fields, integral curves (RK4), equilibrium classification |
 | `differential_form` | k-forms, wedge product, exterior derivative, pullback, Hodge star |
-| `stokes` | Integration of forms, line/surface integrals, Stokes' theorem verification |
+| `stokes` | Integration of forms, line/surface integrals. The Stokes check only compares two numbers you pass in |
 | `transversality` | Transverse intersection checking, intersection dimension |
 | `degree` | Brouwer degree, winding number, homotopy invariance |
 | `euler` | Euler characteristic (Poincaré–Hopf, triangulation, Morse theory, Gauss–Bonnet) |
-| `agent_dynamics` | Multi-agent systems on manifolds, flow analysis, Lyapunov exponents |
+| `agent_dynamics` | Multi-agent systems on manifolds, flow analysis, step-length growth rate |
+
+## Version history
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-MIT OR Apache-2.0
+MIT

@@ -145,7 +145,23 @@ pub fn analyze_flow(
     let h = 1e-5;
     for eq in &equilibria {
         let jac = numerical_jacobian(vf, eq, h);
-        classifications.push(classify_equilibrium(&jac));
+        // A derivative that is tiny next to the field nearby is rounding left
+        // over from the search, not a slope.
+        let near = 1e-3 * bounds.iter().map(|b| b.1 - b.0).fold(0.0, f64::max);
+        let mut slope = 0.0f64;
+        for i in 0..vf.dimension {
+            for side in [-near, near] {
+                let mut p = eq.clone();
+                p[i] += side;
+                slope = slope.max((vf.f)(&p).amax() / near);
+            }
+        }
+        let smallest = jac.singular_values().min();
+        classifications.push(if smallest <= 1e-6 * slope {
+            EquilibriumType::Degenerate
+        } else {
+            classify_equilibrium(&jac)
+        });
     }
 
     // Generate sample trajectories from grid of initial conditions
@@ -177,15 +193,12 @@ pub fn analyze_flow(
 /// Compute the numerical Jacobian of a vector field at a point.
 pub fn numerical_jacobian(vf: &VectorField, point: &DVector<f64>, h: f64) -> DMatrix<f64> {
     let n = vf.dimension;
-    let f0 = (vf.f)(point);
     let mut jac = DMatrix::zeros(n, n);
     for i in 0..n {
-        let mut p_plus = point.clone();
-        p_plus[i] += h;
-        let f_plus = (vf.f)(&p_plus);
-        for j in 0..n {
-            jac[(j, i)] = (f_plus[j] - f0[j]) / h;
-        }
+        let (mut hi, mut lo) = (point.clone(), point.clone());
+        hi[i] += h;
+        lo[i] -= h;
+        jac.set_column(i, &(((vf.f)(&hi) - (vf.f)(&lo)) / (2.0 * h)));
     }
     jac
 }
@@ -203,12 +216,20 @@ pub enum DynamicsType {
     Mixed,
     /// Gradient-like (all trajectories converge to equilibria).
     GradientLike,
+    /// Nothing can be said from the equilibria.
+    Unknown,
 }
 
-/// Classify overall dynamics from a flow analysis.
+/// A rough label from the local types of the equilibria found. It says nothing
+/// about trajectories far from them.
 pub fn classify_dynamics(analysis: &FlowAnalysis) -> DynamicsType {
-    if analysis.equilibria.is_empty() {
-        return DynamicsType::Divergent;
+    // The search can miss zeros, and a degenerate point tells nothing.
+    if analysis.equilibria.is_empty()
+        || analysis
+            .classifications
+            .contains(&EquilibriumType::Degenerate)
+    {
+        return DynamicsType::Unknown;
     }
 
     let has_stable = analysis.classifications.contains(&EquilibriumType::Stable);
@@ -246,7 +267,7 @@ pub fn poincare_return(
 
     for i in 1..curve.len() {
         let curr_dist = (&curve[i] - section_point).dot(section_normal);
-        if prev_dist * curr_dist < 0.0 {
+        if (prev_dist < 0.0 && curr_dist >= 0.0) || (prev_dist > 0.0 && curr_dist <= 0.0) {
             // Crossed the section; linear interpolation
             let t = prev_dist.abs() / (prev_dist.abs() + curr_dist.abs());
             let result = &curve[i - 1] * (1.0 - t) + &curve[i] * t;
@@ -257,7 +278,8 @@ pub fn poincare_return(
     None
 }
 
-/// Compute the Lyapunov exponent estimate from a trajectory.
+/// Mean growth rate of the step length along a trajectory. This is not the
+/// Lyapunov exponent in general, which compares nearby trajectories.
 pub fn lyapunov_exponent(trajectory: &[DVector<f64>], dt: f64) -> f64 {
     if trajectory.len() < 3 {
         return 0.0;

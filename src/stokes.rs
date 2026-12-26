@@ -209,7 +209,7 @@ mod tests {
         // ∫_S¹ x dy - y dx = 2π (area of unit disk)
         let curve = |t: f64| DVector::from_vec(vec![t.cos(), t.sin()]);
         let curve_d = |t: f64| DVector::from_vec(vec![-t.sin(), t.cos()]);
-        let form = |_: &DVector<f64>| DVector::from_vec(vec![-1.0, 1.0]); // wrong
+        let _form = |_: &DVector<f64>| DVector::from_vec(vec![-1.0, 1.0]); // wrong
 
         // ω = x dy - y dx, so f = (-y, x)
         let form_correct = |p: &DVector<f64>| DVector::from_vec(vec![-p[1], p[0]]);
@@ -267,7 +267,7 @@ mod tests {
         // Take P = -y, Q = x: ∂Q/∂x - ∂P/∂y = 2
         // ∫_D 2 dA = 2π (unit disk)
         // ∫_∂D (-y dx + x dy) = 2π
-        let interior = integrate_2d(&|_, _| 2.0, -1.0, 1.0, -1.0, 1.0, 100);
+        let _interior = integrate_2d(&|_, _| 2.0, -1.0, 1.0, -1.0, 1.0, 100);
         // Interior integral over the unit disk (approximated by square)
         // Actually ∫_D 2 dA = 2 * area = 2π
         // The square approximation will overcount; let's use the boundary integral directly

@@ -295,10 +295,11 @@ fn test_curl_zero_for_gradient_field() {
 
 #[test]
 fn test_classify_center() {
-    // Pure rotation: Jacobian = [[0, -1], [1, 0]] but symmetric_eigen gives real eigenvalues
-    // For the symmetric part: [[0, 0], [0, 0]] → center
-    let jac = DMatrix::from_row_slice(2, 2, &[0.0, 0.0, 0.0, 0.0]);
+    // Pure rotation. A zero matrix says nothing, so it is degenerate.
+    let jac = DMatrix::from_row_slice(2, 2, &[0.0, -1.0, 1.0, 0.0]);
     assert_eq!(classify_equilibrium(&jac), EquilibriumType::Center);
+    let zero = DMatrix::from_row_slice(2, 2, &[0.0; 4]);
+    assert_eq!(classify_equilibrium(&zero), EquilibriumType::Degenerate);
 }
 
 #[test]
@@ -796,7 +797,8 @@ fn test_classify_dynamics_divergent_no_eq() {
     let vf = constant_vector_field(2, DVector::from_vec(vec![1.0, 1.0]));
     let analysis = analyze_flow(&vf, &[(0.0, 2.0), (0.0, 2.0)], 10, 0.01, 10, 4);
     let dynamics = classify_dynamics(&analysis);
-    assert_eq!(dynamics, DynamicsType::Divergent);
+    // No equilibrium found does not show divergence.
+    assert_eq!(dynamics, DynamicsType::Unknown);
 }
 
 #[test]
@@ -852,9 +854,9 @@ fn test_stokes_with_differential_forms() {
     let df = d_from_gradient(&gradient);
     assert_eq!(df.degree, 1);
     // d(df) should be zero by d²=0
-    let ddf = exterior_derivative(&df, 1e-5);
+    let ddf = exterior_derivative(&|_| df.clone(), &DVector::zeros(2), 1e-5);
     assert_eq!(ddf.degree, 2);
-    // The placeholder exterior_derivative returns zero, which is correct for d²=0
+    // A constant form is closed.
     assert!(ddf.components.iter().all(|c| c.abs() < 1e-10));
 }
 

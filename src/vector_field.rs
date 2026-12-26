@@ -32,47 +32,113 @@ impl VectorField {
         TangentVector::new(p.clone(), (self.f)(p))
     }
 
-    /// Find equilibrium points (zeros of the vector field) by checking a grid.
-    /// Returns approximate equilibrium points.
+    /// Search for zeros of the field inside `bounds`: Newton's method from every
+    /// point of a grid. A point is reported only if the field there is at most
+    /// 1e-8 of its largest size on the grid. Zeros may be missed, so an empty
+    /// result does not show that there are none. The grid is made coarser if it
+    /// would have more than 100 000 points. Non-finite or reversed bounds give
+    /// an empty result.
     pub fn find_equilibria_grid(
         &self,
         bounds: &[(f64, f64)],
         resolution: usize,
     ) -> Vec<DVector<f64>> {
         assert_eq!(bounds.len(), self.dimension);
-        let threshold = 0.1; // Use a larger threshold for grid search
-
-        // Generate grid points
-        let mut grid_points = vec![DVector::zeros(self.dimension)];
-        for dim in 0..self.dimension {
-            let (lo, hi) = bounds[dim];
-            let step = (hi - lo) / resolution as f64;
-            let mut new_points = Vec::new();
-            for pt in &grid_points {
-                for i in 0..resolution {
-                    let mut new_pt = pt.clone();
-                    new_pt[dim] = lo + step * (i as f64 + 0.5);
-                    new_points.push(new_pt);
-                }
-            }
-            grid_points = new_points;
+        const MAX_POINTS: usize = 100_000;
+        let usable = |&(lo, hi): &(f64, f64)| lo <= hi && (hi - lo).is_finite();
+        if self.dimension == 0 || resolution == 0 || !bounds.iter().all(usable) {
+            return Vec::new();
+        }
+        let mut per_side = resolution.min(MAX_POINTS);
+        while per_side > 1
+            && per_side
+                .checked_pow(self.dimension.min(64) as u32)
+                .is_none_or(|n| n > MAX_POINTS)
+        {
+            per_side -= 1;
+        }
+        if per_side == 1 && self.dimension > 64 {
+            return Vec::new();
         }
 
-        // Also add the origin explicitly
-        grid_points.push(DVector::zeros(self.dimension));
+        let mut grid = vec![DVector::zeros(self.dimension)];
+        for (dim, &(lo, hi)) in bounds.iter().enumerate() {
+            let step = (hi - lo) / per_side as f64;
+            grid = grid
+                .iter()
+                .flat_map(|pt| {
+                    (0..per_side).map(move |i| {
+                        let mut next = pt.clone();
+                        next[dim] = lo + step * (i as f64 + 0.5);
+                        next
+                    })
+                })
+                .collect();
+        }
+        let inside = |p: &DVector<f64>| {
+            p.iter()
+                .zip(bounds)
+                .all(|(&x, &(lo, hi))| x >= lo && x <= hi)
+        };
+        let origin = DVector::zeros(self.dimension);
+        if inside(&origin) {
+            grid.push(origin);
+        }
+
+        let largest = grid
+            .iter()
+            .map(|p| (self.f)(p).amax())
+            .filter(|a| a.is_finite())
+            .fold(0.0, f64::max);
+        let tolerance = 1e-8 * largest;
+        let width = bounds.iter().map(|b| b.1 - b.0).fold(0.0, f64::max);
 
         let mut found: Vec<DVector<f64>> = Vec::new();
-        for pt in grid_points {
-            let val = (self.f)(&pt);
-            if val.norm() < threshold {
-                // Check not too close to existing
-                let is_dup = found.iter().any(|f| (f - &pt).norm() < 0.2);
-                if !is_dup {
-                    found.push(pt);
-                }
+        for start in grid {
+            let Some(zero) = self.newton(start, width) else {
+                continue;
+            };
+            let residual = (self.f)(&zero).amax();
+            if residual <= tolerance
+                && inside(&zero)
+                && !found.iter().any(|f| (f - &zero).amax() <= 1e-6 * width)
+            {
+                found.push(zero);
             }
         }
         found
+    }
+
+    fn newton(&self, mut x: DVector<f64>, width: f64) -> Option<DVector<f64>> {
+        let n = self.dimension;
+        let h = 1e-6 * width;
+        for _ in 0..60 {
+            let value = (self.f)(&x);
+            if value.iter().any(|v| !v.is_finite()) {
+                return None;
+            }
+            if value.amax() == 0.0 {
+                break;
+            }
+            let mut jacobian = nalgebra::DMatrix::zeros(n, n);
+            for i in 0..n {
+                let (mut hi, mut lo) = (x.clone(), x.clone());
+                hi[i] += h;
+                lo[i] -= h;
+                jacobian.set_column(i, &(((self.f)(&hi) - (self.f)(&lo)) / (2.0 * h)));
+            }
+            let Some(step) = jacobian.lu().solve(&value) else {
+                break;
+            };
+            if step.iter().any(|v| !v.is_finite()) || step.amax() > 10.0 * width {
+                break;
+            }
+            x -= &step;
+            if step.amax() <= 1e-15 * width {
+                break;
+            }
+        }
+        Some(x)
     }
 }
 
@@ -91,46 +157,47 @@ pub enum EquilibriumType {
     Degenerate,
 }
 
-/// Analyze an equilibrium point using linearization.
+/// Classify an equilibrium from the eigenvalues of its Jacobian.
+///
+/// `Center` means a center of the linearized system only. A zero eigenvalue, a
+/// mix of zero and non-zero real parts, a non-square, empty or non-finite
+/// matrix, or eigenvalues that could not be computed give `Degenerate`.
 pub fn classify_equilibrium(jacobian: &nalgebra::DMatrix<f64>) -> EquilibriumType {
     let n = jacobian.nrows();
-    if n != jacobian.ncols() {
+    if n == 0 || n != jacobian.ncols() || jacobian.iter().any(|v| !v.is_finite()) {
         return EquilibriumType::Degenerate;
     }
-
-    // Compute eigenvalues
-    let eigen = jacobian.clone().symmetric_eigen();
-    let eigenvalues = eigen.eigenvalues;
-
-    let mut real_parts: Vec<f64> = Vec::new();
-    let _has_imaginary = false;
-
-    // For a general matrix, we'd need complex eigenvalues.
-    // For symmetric matrices, eigenvalues are real.
-    // We'll use the real eigenvalues from symmetric decomposition.
-    for i in 0..eigenvalues.len() {
-        let ev = eigenvalues[i];
-        real_parts.push(ev);
+    let size = jacobian.amax();
+    if size == 0.0 {
+        return EquilibriumType::Degenerate;
     }
-
-    let all_negative = real_parts.iter().all(|&r| r < -1e-10);
-    let all_positive = real_parts.iter().all(|&r| r > 1e-10);
-    let has_negative = real_parts.iter().any(|&r| r < -1e-10);
-    let has_positive = real_parts.iter().any(|&r| r > 1e-10);
-
-    if all_negative {
+    // Scaling by a positive number keeps the signs of the real parts.
+    let unit = jacobian / size;
+    // Singular means a tiny smallest singular value. The determinant will not
+    // do: it shrinks with the dimension even for a well-conditioned matrix.
+    let singular = unit
+        .clone()
+        .try_svd(false, false, f64::EPSILON, 10_000)
+        .is_none_or(|s| s.singular_values.min() <= 1e-12);
+    if singular {
+        return EquilibriumType::Degenerate;
+    }
+    let Some(schur) = nalgebra::linalg::Schur::try_new(unit, f64::EPSILON, 10_000) else {
+        return EquilibriumType::Degenerate;
+    };
+    let real: Vec<f64> = schur.complex_eigenvalues().iter().map(|e| e.re).collect();
+    let negative = real.iter().filter(|&&r| r < -1e-10).count();
+    let positive = real.iter().filter(|&&r| r > 1e-10).count();
+    if negative == n {
         EquilibriumType::Stable
-    } else if all_positive {
+    } else if positive == n {
         EquilibriumType::Unstable
-    } else if has_negative && has_positive {
+    } else if negative + positive == n {
         EquilibriumType::Saddle
+    } else if negative + positive == 0 {
+        EquilibriumType::Center
     } else {
-        let all_near_zero = real_parts.iter().all(|&r| r.abs() < 1e-10);
-        if all_near_zero {
-            EquilibriumType::Center
-        } else {
-            EquilibriumType::Degenerate
-        }
+        EquilibriumType::Degenerate
     }
 }
 

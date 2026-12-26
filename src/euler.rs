@@ -5,7 +5,9 @@
 
 use nalgebra::DMatrix;
 
-/// The index of an isolated zero of a vector field.
+/// The index of a non-degenerate zero of a vector field. A singular Jacobian
+/// gives 0, although a degenerate zero can have any index.
+///
 /// Computed from the degree of the map V/|V|: S^{n-1}_ε → S^{n-1}
 /// near the zero.
 pub fn index_of_zero(jacobian: &DMatrix<f64>) -> i32 {
@@ -52,7 +54,7 @@ pub fn euler_characteristic_klein_bottle() -> i32 {
 
 pub fn euler_characteristic_surface_genus(g: usize) -> i32 {
     // For orientable surface of genus g: χ = 2 - 2g
-    2 - 2 * (g as i32)
+    2i32.saturating_sub(i32::try_from(g).unwrap_or(i32::MAX).saturating_mul(2))
 }
 
 /// Compute χ from a triangulation (cell decomposition).
@@ -87,7 +89,8 @@ pub fn euler_class_integral(euler_characteristic: i32) -> i32 {
     euler_characteristic
 }
 
-/// Verify Poincaré-Hopf on S² using the "height" vector field.
+/// Returns true from hard-coded indices; it computes nothing.
+/// Poincaré-Hopf on S² using the "height" vector field.
 /// V = (−xz, −yz, x² + y²) has zeros at north and south poles.
 /// Index at each pole = +1, so χ(S²) = 2.
 pub fn verify_poincare_hopf_sphere() -> bool {
@@ -115,7 +118,8 @@ pub fn verify_poincare_hopf_sphere() -> bool {
     chi == euler_characteristic_sphere(2)
 }
 
-/// Verify Poincaré-Hopf on T².
+/// Returns true from a stored value; it computes nothing.
+/// Poincaré-Hopf on T².
 /// The constant vector field has no zeros, so the sum of indices = 0 = χ(T²).
 pub fn verify_poincare_hopf_torus() -> bool {
     let chi = euler_characteristic_torus();

@@ -30,14 +30,6 @@ pub struct TransitionMap {
     pub jacobian_fn: Box<dyn Fn(&DVector<f64>) -> DMatrix<f64>>,
 }
 
-impl Clone for TransitionMap {
-    fn clone(&self) -> Self {
-        // Transition maps can't easily be cloned; provide a placeholder
-        panic!("TransitionMap cannot be cloned; use references instead");
-    }
-}
-
-/// A smooth atlas: a collection of compatible charts with transition maps.
 pub struct Atlas {
     pub charts: Vec<Chart>,
     pub transitions: Vec<TransitionMap>,
@@ -83,14 +75,18 @@ impl Atlas {
     ) -> Option<DMatrix<f64>> {
         for t in &self.transitions {
             if t.from_chart == i && t.to_chart == j {
-                return Some((t.jacobian_fn)(p));
+                let jac = (t.jacobian_fn)(p);
+                return jac.iter().all(|v| v.is_finite()).then_some(jac);
             }
         }
         // Check inverse
         for t in &self.transitions {
             if t.from_chart == j && t.to_chart == i {
                 let jac = (t.jacobian_fn)(p);
-                if let Some(inv) = jac.try_inverse() {
+                if let Some(inv) = jac
+                    .try_inverse()
+                    .filter(|m| m.iter().all(|v| v.is_finite()))
+                {
                     return Some(inv);
                 }
             }
@@ -148,55 +144,21 @@ pub fn circle_manifold() -> SmoothManifold {
 
 /// Create the 2-sphere S^2 as a smooth 2-manifold with stereographic charts.
 pub fn sphere_manifold_2d() -> SmoothManifold {
-    let mut m = SmoothManifold::new("S^2", 2);
-    let north = m.atlas.add_chart("stereographic_north");
-    let south = m.atlas.add_chart("stereographic_south");
-    // Stereographic transition Jacobian: for (x,y) -> (x/(r²), y/(r²)) where r²=x²+y²
-    // Jacobian of the transition
-    m.atlas.add_transition(north, south, |p: &DVector<f64>| {
-        let x = p[0];
-        let y = p[1];
-        let r2 = x * x + y * y;
-        let r4 = r2 * r2;
-        if r4 < 1e-30 {
-            return DMatrix::zeros(2, 2);
-        }
-        // d/dx (x/r²) = (r² - 2x²)/r⁴, d/dy (x/r²) = -2xy/r⁴
-        // d/dx (y/r²) = -2xy/r⁴, d/dy (y/r²) = (r² - 2y²)/r⁴
-        DMatrix::from_row_slice(
-            2,
-            2,
-            &[
-                (r2 - 2.0 * x * x) / r4,
-                -2.0 * x * y / r4,
-                -2.0 * x * y / r4,
-                (r2 - 2.0 * y * y) / r4,
-            ],
-        )
-    });
-    m.atlas.add_transition(south, north, |p: &DVector<f64>| {
-        let x = p[0];
-        let y = p[1];
-        let r2 = x * x + y * y;
-        let r4 = r2 * r2;
-        if r4 < 1e-30 {
-            return DMatrix::zeros(2, 2);
-        }
-        DMatrix::from_row_slice(
-            2,
-            2,
-            &[
-                (r2 - 2.0 * x * x) / r4,
-                -2.0 * x * y / r4,
-                -2.0 * x * y / r4,
-                (r2 - 2.0 * y * y) / r4,
-            ],
-        )
-    });
+    let mut m = n_sphere_manifold(2);
+    m.name = "S^2".to_string();
     m
 }
 
-/// Create the 2-torus T^2 as a smooth 2-manifold.
+/// Jacobian of the inversion x -> x / |x|^2, the change between the two
+/// stereographic charts. Non-finite at the origin, which is in one chart only.
+fn inversion_jacobian(p: &DVector<f64>) -> DMatrix<f64> {
+    let r2 = p.dot(p);
+    DMatrix::from_fn(p.len(), p.len(), |i, j| {
+        let delta = if i == j { r2 } else { 0.0 };
+        (delta - 2.0 * p[i] * p[j]) / (r2 * r2)
+    })
+}
+
 pub fn torus_manifold() -> SmoothManifold {
     let mut m = SmoothManifold::new("T^2", 2);
     let c0 = m.atlas.add_chart("angle_0");
@@ -214,118 +176,11 @@ pub fn n_sphere_manifold(n: usize) -> SmoothManifold {
     let mut m = SmoothManifold::new(&format!("S^{}", n), n);
     let c0 = m.atlas.add_chart("stereographic_north");
     let c1 = m.atlas.add_chart("stereographic_south");
-    // Use a generic stereographic Jacobian function
-    // We store the dimension in the closure but need fn pointer
-    // So we create the closures inline
-    match n {
-        1 => {
-            m.atlas.add_transition(c0, c1, |_p: &DVector<f64>| {
-                DMatrix::from_row_slice(1, 1, &[1.0])
-            });
-            m.atlas.add_transition(c1, c0, |_p: &DVector<f64>| {
-                DMatrix::from_row_slice(1, 1, &[1.0])
-            });
-        }
-        2 => {
-            m.atlas.add_transition(c0, c1, |p: &DVector<f64>| {
-                let x = p[0];
-                let y = p[1];
-                let r2 = x * x + y * y;
-                let r4 = r2 * r2;
-                if r4 < 1e-30 {
-                    return DMatrix::zeros(2, 2);
-                }
-                DMatrix::from_row_slice(
-                    2,
-                    2,
-                    &[
-                        (r2 - 2.0 * x * x) / r4,
-                        -2.0 * x * y / r4,
-                        -2.0 * x * y / r4,
-                        (r2 - 2.0 * y * y) / r4,
-                    ],
-                )
-            });
-            m.atlas.add_transition(c1, c0, |p: &DVector<f64>| {
-                let x = p[0];
-                let y = p[1];
-                let r2 = x * x + y * y;
-                let r4 = r2 * r2;
-                if r4 < 1e-30 {
-                    return DMatrix::zeros(2, 2);
-                }
-                DMatrix::from_row_slice(
-                    2,
-                    2,
-                    &[
-                        (r2 - 2.0 * x * x) / r4,
-                        -2.0 * x * y / r4,
-                        -2.0 * x * y / r4,
-                        (r2 - 2.0 * y * y) / r4,
-                    ],
-                )
-            });
-        }
-        3 => {
-            m.atlas.add_transition(c0, c1, |p: &DVector<f64>| {
-                let r2 = p.dot(p);
-                let r4 = r2 * r2;
-                if r4 < 1e-30 {
-                    return DMatrix::zeros(3, 3);
-                }
-                DMatrix::from_row_slice(
-                    3,
-                    3,
-                    &[
-                        (r2 - 2.0 * p[0] * p[0]) / r4,
-                        -2.0 * p[0] * p[1] / r4,
-                        -2.0 * p[0] * p[2] / r4,
-                        -2.0 * p[1] * p[0] / r4,
-                        (r2 - 2.0 * p[1] * p[1]) / r4,
-                        -2.0 * p[1] * p[2] / r4,
-                        -2.0 * p[2] * p[0] / r4,
-                        -2.0 * p[2] * p[1] / r4,
-                        (r2 - 2.0 * p[2] * p[2]) / r4,
-                    ],
-                )
-            });
-            m.atlas.add_transition(c1, c0, |p: &DVector<f64>| {
-                let r2 = p.dot(p);
-                let r4 = r2 * r2;
-                if r4 < 1e-30 {
-                    return DMatrix::zeros(3, 3);
-                }
-                DMatrix::from_row_slice(
-                    3,
-                    3,
-                    &[
-                        (r2 - 2.0 * p[0] * p[0]) / r4,
-                        -2.0 * p[0] * p[1] / r4,
-                        -2.0 * p[0] * p[2] / r4,
-                        -2.0 * p[1] * p[0] / r4,
-                        (r2 - 2.0 * p[1] * p[1]) / r4,
-                        -2.0 * p[1] * p[2] / r4,
-                        -2.0 * p[2] * p[0] / r4,
-                        -2.0 * p[2] * p[1] / r4,
-                        (r2 - 2.0 * p[2] * p[2]) / r4,
-                    ],
-                )
-            });
-        }
-        _ => {
-            // For other dimensions, use identity transition (simplified)
-            let dim = n;
-            m.atlas
-                .add_transition(c0, c1, move |_: &DVector<f64>| DMatrix::identity(dim, dim));
-            let dim = n;
-            m.atlas
-                .add_transition(c1, c0, move |_: &DVector<f64>| DMatrix::identity(dim, dim));
-        }
-    }
+    m.atlas.add_transition(c0, c1, inversion_jacobian);
+    m.atlas.add_transition(c1, c0, inversion_jacobian);
     m
 }
 
-/// Create R^n as a trivial smooth manifold (single chart).
 pub fn euclidean_manifold(n: usize) -> SmoothManifold {
     let mut m = SmoothManifold::new(&format!("R^{}", n), n);
     m.atlas.add_chart("identity");

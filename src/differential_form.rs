@@ -173,18 +173,31 @@ pub fn wedge(alpha: &DifferentialForm, beta: &DifferentialForm) -> DifferentialF
     DifferentialForm::from_components(result_degree, n, result)
 }
 
-/// Exterior derivative d: k-forms -> (k+1)-forms.
-/// Computed numerically from the form's dependence on position.
-/// For symbolic computation, we use known formulas for standard forms.
-pub fn exterior_derivative(form: &DifferentialForm, _h: f64) -> DifferentialForm {
-    // For numerical computation, we'd need the form as a function of position.
-    // Here we provide the algebraic structure; specific cases handled in tests.
-    let new_degree = form.degree + 1;
-    if new_degree > form.ambient_dimension {
-        return DifferentialForm::zero(new_degree, form.ambient_dimension);
+/// Exterior derivative of a form field at `point`, by central differences with
+/// step `h`. All components are NaN if `h` is not a positive finite number.
+pub fn exterior_derivative(
+    form: &dyn Fn(&DVector<f64>) -> DifferentialForm,
+    point: &DVector<f64>,
+    h: f64,
+) -> DifferentialForm {
+    let here = form(point);
+    let n = here.ambient_dimension;
+    let mut result = DifferentialForm::zero(here.degree + 1, n);
+    if !(h > 0.0 && h.is_finite()) {
+        result.components.fill(f64::NAN);
+        return result;
     }
-    // Placeholder: returns zero form (caller should use specific derivative functions)
-    DifferentialForm::zero(new_degree, form.ambient_dimension)
+    // d(f dx_I) = sum over i of (df/dx_i) dx_i ^ dx_I
+    for i in 0..n {
+        let (mut hi, mut lo) = (point.clone(), point.clone());
+        hi[i] += h;
+        lo[i] -= h;
+        let change = form(&hi).add(&form(&lo).scale(-1.0)).scale(0.5 / h);
+        let mut dx_i = DifferentialForm::zero(1, n);
+        dx_i.components[i] = 1.0;
+        result = result.add(&wedge(&dx_i, &change));
+    }
+    result.at_point(point.clone())
 }
 
 /// Compute the exterior derivative of a 0-form (function) given its gradient.
@@ -396,6 +409,10 @@ fn shuffle_sign(k_combo: &[usize], l_combo: &[usize], merged: &[usize]) -> f64 {
 pub fn hodge_star(form: &DifferentialForm) -> DifferentialForm {
     let k = form.degree;
     let n = form.ambient_dimension;
+    if k > n {
+        // The form is zero, and so is its star.
+        return DifferentialForm::zero(0, n).scale(0.0);
+    }
     let target_degree = n - k;
     let k_indices = k_combinations(n, k);
     let nk_indices = k_combinations(n, target_degree);
@@ -403,13 +420,10 @@ pub fn hodge_star(form: &DifferentialForm) -> DifferentialForm {
     let mut result = vec![0.0; nk_indices.len()];
 
     for (ki, k_combo) in k_indices.iter().enumerate() {
-        if form.components[ki].abs() < 1e-30 {
-            continue;
-        }
         // Complement of k_combo
         let complement: Vec<usize> = (0..n).filter(|x| !k_combo.contains(x)).collect();
         if let Some(nki) = nk_indices.iter().position(|x| *x == complement) {
-            // Sign: (-1)^(k*(n-k)) times the sign of the permutation
+            // e ^ *e is the volume form, so the sign is that of the permutation
             // (k_combo, complement) -> (0, 1, ..., n-1)
             let full: Vec<usize> = k_combo.iter().chain(complement.iter()).cloned().collect();
             let identity: Vec<usize> = (0..n).collect();
@@ -418,12 +432,7 @@ pub fn hodge_star(form: &DifferentialForm) -> DifferentialForm {
             } else {
                 -1.0
             };
-            let k_nk_sign = if (k * (n - k)).is_multiple_of(2) {
-                1.0
-            } else {
-                -1.0
-            };
-            result[nki] += k_nk_sign * sign * form.components[ki];
+            result[nki] += sign * form.components[ki];
         }
     }
 
