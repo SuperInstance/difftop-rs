@@ -10,7 +10,7 @@ Or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-difftop-rs = "0.3.0"
+difftop-rs = "0.3.1"
 ```
 
 Docs: https://docs.rs/difftop-rs · crates.io: https://crates.io/crates/difftop-rs
