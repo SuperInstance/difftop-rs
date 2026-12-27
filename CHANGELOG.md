@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+Hardening release: version 0.3.1->0.3.2; README install snippet version synced; README related-crates cross-links; CI: fmt + clippy --all-targets + timeout/concurrency caps. Includes the 0.3.1 metadata fixes, which were pushed but never published (dirty Cargo.lock).
+
 ## 0.3.0
 
 Fixed

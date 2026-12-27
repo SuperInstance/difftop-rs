@@ -10,7 +10,7 @@ Or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-difftop-rs = "0.3.1"
+difftop-rs = "0.3.2"
 ```
 
 Docs: https://docs.rs/difftop-rs · crates.io: https://crates.io/crates/difftop-rs
@@ -108,6 +108,11 @@ assert_eq!(euler_characteristic_sphere(2), 2);
 ## Version history
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## Related crates
+
+- [witness-topology](https://crates.io/crates/witness-topology) — Nearest-k landmark complexes of point clouds and their Betti numbers
+- [topo-merge](https://crates.io/crates/topo-merge) — Topological merging of agent belief states — persistent homology for multi-agent consensus
 
 ## License
 
