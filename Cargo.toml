@@ -6,6 +6,11 @@ license = "MIT"
 exclude = ["AGENT.md", "memory/", ".github/"]
 repository = "https://github.com/SuperInstance/difftop-rs"
 description = "Differential topology in Rust — smooth manifolds, tangent bundles, differential forms, Stokes' theorem, degree theory"
+homepage = "https://crates.io/crates/difftop-rs"
+documentation = "https://docs.rs/difftop-rs"
+readme = "README.md"
+keywords = ["differential-topology", "manifold", "differential-forms", "stokes-theorem", "tangent-bundle"]
+categories = ["mathematics", "science"]
 
 [dependencies]
 nalgebra = { version = "0.33", features = ["serde-serialize"] }

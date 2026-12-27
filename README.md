@@ -1,5 +1,20 @@
 # difftop-rs
 
+## Install
+
+```sh
+cargo add difftop-rs
+```
+
+Or in `Cargo.toml`:
+
+```toml
+[dependencies]
+difftop-rs = "0.3.0"
+```
+
+Docs: https://docs.rs/difftop-rs · crates.io: https://crates.io/crates/difftop-rs
+
 Differential topology in Rust. Smooth manifolds, forms, and Stokes' theorem.
 
 A library for **differential topology**: smooth manifolds, tangent bundles, differential forms, Stokes' theorem, transversality, degree theory, and the Euler characteristic via Poincaré–Hopf.
